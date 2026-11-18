@@ -1,0 +1,30 @@
+
+name: omnicommerce
+
+services:
+  ecommerce_db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: omnicommerce_ecommerce
+      POSTGRES_USER: ecommerce_user
+      POSTGRES_PASSWORD: ${ECOMMERCE_DB_PASSWORD:?Set ECOMMERCE_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5439:5432"
+    volumes:
+      - ecommerce_postgres_data:/var/lib/postgresql/data
+
+  crm_db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: omnicommerce_crm
+      MYSQL_USER: crm_user
+      MYSQL_PASSWORD: ${CRM_DB_PASSWORD:?Set CRM_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - crm_mysql_data:/var/lib/mysql
+
+volumes:
+  ecommerce_postgres_data:
+  crm_mysql_data:
