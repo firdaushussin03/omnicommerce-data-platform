@@ -119,3 +119,32 @@ def test_negative_customer_count():
         match="Customer count cannot be negative."
     ):
         generate_customers(-5)
+        
+def test_customer_names_include_local_naming_patterns():
+
+    customers = generate_customers(100)
+
+    names = [
+        customer["full_name"]
+        for customer in customers
+    ]
+
+    assert any(" bin " in name for name in names)
+
+    assert any(" binti " in name for name in names)
+
+    assert any(
+        " a/l " in name or " a/p " in name
+        for name in names
+    )
+
+    assert any(" anak " in name for name in names)
+
+
+def test_customer_generation_is_prefix_stable():
+
+    small_batch = generate_customers(5)
+
+    large_batch = generate_customers(100)
+
+    assert small_batch == large_batch[:5]
