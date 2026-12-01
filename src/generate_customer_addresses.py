@@ -65,7 +65,7 @@ def generate_customer_addresses(
             "addresses per customer."
         )
 
-    
+
     if type(address_count) is not int:
         raise ValueError("Address count must be an integer.")
 
