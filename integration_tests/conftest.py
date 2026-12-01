@@ -1,3 +1,4 @@
+
 import pytest
 
 from sqlalchemy import text
@@ -46,15 +47,27 @@ def test_engine():
         engine.dispose()
 
 
-@pytest.fixture
-def clean_engine(test_engine):
+def reset_crm_tables(engine) -> None:
+    """Remove test records in foreign key dependency order."""
 
-    # Prepare an empty customer table.
-    with test_engine.begin() as connection:
+    with engine.begin() as connection:
 
+        # Delete child records first.
+        connection.execute(
+            text("DELETE FROM customer_addresses")
+        )
+
+        # Delete parent records second.
         connection.execute(
             text("DELETE FROM customers")
         )
+
+
+@pytest.fixture
+def clean_engine(test_engine):
+
+    # Prepare empty tables before each test.
+    reset_crm_tables(test_engine)
 
     try:
 
@@ -63,8 +76,4 @@ def clean_engine(test_engine):
     finally:
 
         # Remove records created during the test.
-        with test_engine.begin() as connection:
-
-            connection.execute(
-                text("DELETE FROM customers")
-            )
+        reset_crm_tables(test_engine)
