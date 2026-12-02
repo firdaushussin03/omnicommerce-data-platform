@@ -1,0 +1,33 @@
+category,sku_prefix,base_name,variants,min_price_cents,max_price_cents
+Electronics,ELEC,Mechanical Keyboard,Black|White|Grey|Blue,7990,49990
+Electronics,ELEC,Wireless Mouse,Black|White|Pink|Grey,1990,19990
+Electronics,ELEC,Bluetooth Headphones,Black|White|Blue|Green,4990,69990
+Electronics,ELEC,LED Monitor,22 Inch|24 Inch|27 Inch|32 Inch,29900,199900
+Fashion,FASH,Cotton T-Shirt,S|M|L|XL,1590,7990
+Fashion,FASH,Slim Fit Jeans,28 Inch|30 Inch|32 Inch|34 Inch,4990,19990
+Fashion,FASH,Running Shoes,UK 6|UK 7|UK 8|UK 9,6990,34990
+Fashion,FASH,Casual Hoodie,S|M|L|XL,3990,14990
+Home and Living,HOME,Cotton Pillow,White|Grey|Blue|Beige,1990,8990
+Home and Living,HOME,Table Lamp,Black|White|Gold|Silver,2990,19990
+Home and Living,HOME,Non-Stick Frying Pan,20 cm|24 cm|28 cm|32 cm,3990,24990
+Home and Living,HOME,Storage Organizer,5 L|10 L|20 L|30 L,990,9990
+Beauty,BEAU,Facial Cleanser,50 ml|100 ml|150 ml|200 ml,1290,6990
+Beauty,BEAU,Hydrating Moisturizer,30 ml|50 ml|75 ml|100 ml,1990,12990
+Beauty,BEAU,Niacinamide Serum,15 ml|30 ml|50 ml|60 ml,1990,14990
+Beauty,BEAU,Sunscreen SPF50,30 ml|50 ml|75 ml|100 ml,1590,9990
+Sports,SPOR,Badminton Racket,Black|Blue|Red|White,3990,59990
+Sports,SPOR,Training Football,Size 2|Size 3|Size 4|Size 5,1990,12990
+Sports,SPOR,Dumbbell,2 kg|5 kg|8 kg|10 kg,1990,19990
+Sports,SPOR,Exercise Mat,Black|Blue|Purple|Green,1990,12990
+Groceries,GROC,Roasted Coffee,100 g|250 g|500 g|1 kg,990,7990
+Groceries,GROC,Breakfast Cereal,200 g|300 g|500 g|750 g,790,3990
+Groceries,GROC,Chocolate Biscuits,100 g|200 g|300 g|500 g,390,1990
+Groceries,GROC,Instant Oats,200 g|500 g|750 g|1 kg,590,2990
+Stationery,STAT,Notebook,A4|A5|A6|B5,290,1990
+Stationery,STAT,Gel Pen Set,Black|Blue|Red|Mixed,390,2990
+Stationery,STAT,Scientific Calculator,Black|White|Pink|Blue,2990,14990
+Stationery,STAT,Document Folder,A4|A5|B4|B5,190,1590
+Mobile Accessories,MOBI,Phone Case,Black|Clear|Blue|Pink,590,7990
+Mobile Accessories,MOBI,USB-C Charging Cable,0.5 m|1 m|1.5 m|2 m,990,5990
+Mobile Accessories,MOBI,USB-C Wall Charger,20 W|30 W|45 W|65 W,1990,19990
+Mobile Accessories,MOBI,Power Bank,5000 mAh|10000 mAh|15000 mAh|20000 mAh,2990,24990
