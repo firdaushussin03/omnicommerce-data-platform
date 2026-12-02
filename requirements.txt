@@ -2,3 +2,4 @@ Faker
 python-dotenv
 SQLAlchemy
 mysql-connector-python
+psycopg[binary]
