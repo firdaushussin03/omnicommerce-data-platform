@@ -1,8 +1,5 @@
-
 services:
-
   crm_test_db:
-
     image: mysql:8.4
 
     environment:
@@ -16,9 +13,7 @@ services:
 
     volumes:
       - crm_test_mysql_data:/var/lib/mysql
-
       - ./sql/mysql/01_create_customers.sql:/docker-entrypoint-initdb.d/01_create_customers.sql:ro
-
       - ./sql/mysql/02_create_customer_addresses.sql:/docker-entrypoint-initdb.d/02_create_customer_addresses.sql:ro
 
     healthcheck:
@@ -38,7 +33,44 @@ services:
       retries: 20
       start_period: 30s
 
+  ecommerce_test_db:
+    image: postgres:17
+
+    environment:
+      POSTGRES_DB: omnicommerce_ecommerce_test
+      POSTGRES_USER: ecommerce_test_user
+      POSTGRES_PASSWORD: ecommerce_test_password
+
+    ports:
+      - "127.0.0.1:5440:5432"
+
+    volumes:
+      - ecommerce_test_postgres_data:/var/lib/postgresql/data
+      - ./sql/postgresql/01_create_products.sql:/docker-entrypoint-initdb.d/01_create_products.sql:ro
+      - ./sql/postgresql/03_create_orders.sql:/docker-entrypoint-initdb.d/03_create_orders.sql:ro
+      - ./sql/postgresql/04_create_order_items.sql:/docker-entrypoint-initdb.d/04_create_order_items.sql:ro
+      - ./sql/postgresql/05_create_payments.sql:/docker-entrypoint-initdb.d/05_create_payments.sql:ro
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD"
+          psql -h 127.0.0.1
+          -U "$$POSTGRES_USER"
+          -d "$$POSTGRES_DB"
+          -v ON_ERROR_STOP=1
+          -c "SELECT 1 FROM public.products LIMIT 0;
+          SELECT 1 FROM public.orders LIMIT 0;
+          SELECT 1 FROM public.order_items LIMIT 0;
+          SELECT 1 FROM public.payments LIMIT 0;"
+          >/dev/null 2>&1
+
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
 
 volumes:
-
   crm_test_mysql_data:
+  ecommerce_test_postgres_data:
