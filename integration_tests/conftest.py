@@ -3,7 +3,10 @@ import pytest
 
 from sqlalchemy import text
 
-from config import load_crm_config
+from config import (
+    load_crm_config,
+    load_ecommerce_config,
+)
 from database import create_database_engine
 
 
@@ -77,3 +80,98 @@ def clean_engine(test_engine):
 
         # Remove records created during the test.
         reset_crm_tables(test_engine)
+
+@pytest.fixture(scope="session")
+def postgres_test_engine():
+
+    test_environment = {
+        "ECOMMERCE_DB_HOST": "127.0.0.1",
+        "ECOMMERCE_DB_PORT": "5440",
+        "ECOMMERCE_DB_NAME": "omnicommerce_ecommerce_test",
+        "ECOMMERCE_DB_USER": "ecommerce_test_user",
+        "ECOMMERCE_DB_PASSWORD": "ecommerce_test_password",
+    }
+
+    config = load_ecommerce_config(
+        test_environment
+    )
+
+    if (
+        config.host != "127.0.0.1"
+        or config.port != 5440
+        or config.database != "omnicommerce_ecommerce_test"
+    ):
+        raise RuntimeError(
+            "Unsafe PostgreSQL test database configuration."
+        )
+
+    engine = create_database_engine(
+        config=config,
+        drivername="postgresql+psycopg",
+    )
+
+    try:
+
+        with engine.connect() as connection:
+
+            database = connection.execute(
+                text("SELECT current_database()")
+            ).scalar_one()
+
+            username = connection.execute(
+                text("SELECT current_user")
+            ).scalar_one()
+
+            if (
+                database != "omnicommerce_ecommerce_test"
+                or username != "ecommerce_test_user"
+            ):
+                raise RuntimeError(
+                    "Unsafe PostgreSQL database target. "
+                    "Integration tests cancelled."
+                )
+
+        yield engine
+
+    finally:
+
+        engine.dispose()
+
+
+def reset_product_table(engine) -> None:
+
+    with engine.begin() as connection:
+
+        database = connection.execute(
+            text("SELECT current_database()")
+        ).scalar_one()
+
+        username = connection.execute(
+            text("SELECT current_user")
+        ).scalar_one()
+
+        if (
+            database != "omnicommerce_ecommerce_test"
+            or username != "ecommerce_test_user"
+        ):
+            raise RuntimeError(
+                "Unsafe database target. Cleanup cancelled."
+            )
+
+        connection.execute(
+            text("DELETE FROM public.products")
+        )
+
+
+@pytest.fixture
+def clean_postgres_engine(postgres_test_engine):
+
+    reset_product_table(postgres_test_engine)
+
+    try:
+
+        yield postgres_test_engine
+
+    finally:
+
+        reset_product_table(postgres_test_engine)
