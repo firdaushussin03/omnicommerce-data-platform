@@ -1,9 +1,16 @@
+from datetime import timedelta
+
 import pytest
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from generate_customers import generate_customers
+from generate_customers import (
+    CUSTOMER_REGISTRATION_START,
+    CUSTOMER_REGISTRATION_END,
+    generate_customers,
+)
+
 from load_customers import load_customers
 
 
@@ -16,7 +23,8 @@ def fetch_customers(engine):
                 SELECT
                     customer_id,
                     full_name,
-                    email
+                    email,
+                    created_at
                 FROM customers
                 ORDER BY customer_id
             """)
@@ -32,6 +40,9 @@ def expected_rows(customers):
             customer["customer_id"],
             customer["full_name"],
             customer["email"],
+            customer["created_at"].replace(
+                tzinfo=None
+            ),
         )
         for customer in customers
     ]
@@ -232,3 +243,104 @@ def test_empty_customer_load(clean_engine):
     }
 
     assert fetch_customers(clean_engine) == []
+
+def test_conflicting_customer_timestamp_is_rejected(
+    clean_engine,
+):
+
+    customers = generate_customers(1)
+
+    load_customers(
+        clean_engine,
+        customers,
+    )
+
+    conflicting_customers = generate_customers(1)
+
+    original_timestamp = customers[0]["created_at"]
+
+    conflicting_customers[0]["created_at"] = (
+        CUSTOMER_REGISTRATION_START
+        if original_timestamp != CUSTOMER_REGISTRATION_START
+        else CUSTOMER_REGISTRATION_END
+        - timedelta(seconds=1)
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Conflicting customer data: CUST00001",
+    ):
+        load_customers(
+            clean_engine,
+            conflicting_customers,
+        )
+
+    assert (
+        fetch_customers(clean_engine)
+        == expected_rows(customers)
+    )
+
+
+def test_invalid_customer_timestamp_is_rejected(
+    clean_engine,
+):
+
+    customers = generate_customers(2)
+
+    customers[1]["created_at"] = None
+
+    with pytest.raises(
+        ValueError,
+        match="created_at cannot be NULL.",
+    ):
+        load_customers(
+            clean_engine,
+            customers,
+            batch_size=1,
+        )
+
+    assert fetch_customers(clean_engine) == []
+
+
+def test_timestamp_conflict_rolls_back_earlier_batch(
+    clean_engine,
+):
+
+    customers = generate_customers(2)
+
+    existing_customer = customers[0]
+
+    load_customers(
+        clean_engine,
+        [existing_customer],
+    )
+
+    conflicting_customer = existing_customer.copy()
+
+    conflicting_customer["created_at"] = (
+        CUSTOMER_REGISTRATION_START
+        if existing_customer["created_at"]
+        != CUSTOMER_REGISTRATION_START
+        else CUSTOMER_REGISTRATION_END
+        - timedelta(seconds=1)
+    )
+
+    incoming_customers = [
+        customers[1],
+        conflicting_customer,
+    ]
+
+    with pytest.raises(
+        ValueError,
+        match="Conflicting customer data: CUST00001",
+    ):
+        load_customers(
+            clean_engine,
+            incoming_customers,
+            batch_size=1,
+        )
+
+    assert (
+        fetch_customers(clean_engine)
+        == expected_rows([existing_customer])
+    )

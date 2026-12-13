@@ -1,6 +1,16 @@
+from datetime import datetime, timedelta
+
 import pytest
 
-from generate_customers import generate_customers
+from faker import Faker
+
+from malaysian_names import MalaysianNameProvider
+
+from generate_customers import (
+    CUSTOMER_REGISTRATION_START,
+    CUSTOMER_REGISTRATION_END,
+    generate_customers,
+)
 
 
 @pytest.mark.parametrize("count", [0, 1, 5, 100])
@@ -32,6 +42,7 @@ def test_customer_records_contain_required_fields():
         "customer_id",
         "full_name",
         "email",
+        "created_at",
     }
 
     customers = generate_customers(5)
@@ -119,7 +130,7 @@ def test_negative_customer_count():
         match="Customer count cannot be negative."
     ):
         generate_customers(-5)
-        
+
 def test_customer_names_include_local_naming_patterns():
 
     customers = generate_customers(100)
@@ -148,3 +159,97 @@ def test_customer_generation_is_prefix_stable():
     large_batch = generate_customers(100)
 
     assert small_batch == large_batch[:5]
+
+def test_customer_created_at_is_datetime():
+
+    customers = generate_customers(100)
+
+    assert all(
+        isinstance(customer["created_at"], datetime)
+        for customer in customers
+    )
+
+
+def test_customer_created_at_uses_utc():
+
+    customers = generate_customers(100)
+
+    for customer in customers:
+
+        created_at = customer["created_at"]
+
+        assert created_at.tzinfo is not None
+
+        assert (
+            created_at.utcoffset()
+            == timedelta(0)
+        )
+
+
+def test_customer_created_at_within_period():
+
+    customers = generate_customers(100)
+
+    for customer in customers:
+
+        assert (
+            CUSTOMER_REGISTRATION_START
+            <= customer["created_at"]
+            < CUSTOMER_REGISTRATION_END
+        )
+
+
+def test_customer_created_at_has_second_precision():
+
+    customers = generate_customers(100)
+
+    assert all(
+        customer["created_at"].microsecond == 0
+        for customer in customers
+    )
+
+
+def test_customer_registration_dates_are_distributed():
+
+    customers = generate_customers(1000)
+
+    registration_months = {
+        (
+            customer["created_at"].year,
+            customer["created_at"].month,
+        )
+        for customer in customers
+    }
+
+    assert len(registration_months) >= 12
+
+
+def test_existing_customer_identities_are_preserved():
+
+    # Reproduce the original name generation sequence.
+    fake = Faker("en_MS")
+
+    fake.add_provider(MalaysianNameProvider)
+
+    fake.seed_instance(42)
+
+    customers = generate_customers(100)
+
+    for number, customer in enumerate(
+        customers,
+        start=1,
+    ):
+
+        expected_id = f"CUST{number:05d}"
+
+        assert customer["customer_id"] == expected_id
+
+        assert (
+            customer["full_name"]
+            == fake.malaysian_name()
+        )
+
+        assert (
+            customer["email"]
+            == f"{expected_id.lower()}@example.com"
+        )

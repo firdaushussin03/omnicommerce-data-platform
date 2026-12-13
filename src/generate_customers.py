@@ -1,6 +1,23 @@
+import random
+
+from datetime import datetime, timedelta, timezone
+
 from faker import Faker
 
 from malaysian_names import MalaysianNameProvider
+
+
+CUSTOMER_REGISTRATION_START = datetime(
+    2024, 1, 1,
+    tzinfo=timezone.utc,
+)
+
+CUSTOMER_REGISTRATION_END = datetime(
+    2026, 11, 1,
+    tzinfo=timezone.utc,
+)
+
+CUSTOMER_TIMESTAMP_SEED = 42
 
 
 def generate_customers(count: int) -> list[dict]:
@@ -21,16 +38,37 @@ def generate_customers(count: int) -> list[dict]:
 
     fake.seed_instance(42)
 
+    timestamp_rng = random.Random(
+        CUSTOMER_TIMESTAMP_SEED
+    )
+
+    registration_seconds = int(
+        (
+            CUSTOMER_REGISTRATION_END
+            - CUSTOMER_REGISTRATION_START
+        ).total_seconds()
+    )
+
     customers = []
 
     for number in range(1, count + 1):
 
         customer_id = f"CUST{number:05d}"
 
+        created_at = (
+            CUSTOMER_REGISTRATION_START
+            + timedelta(
+                seconds=timestamp_rng.randrange(
+                    registration_seconds
+                )
+            )
+        )
+
         customer = {
             "customer_id": customer_id,
             "full_name": fake.malaysian_name(),
             "email": f"{customer_id.lower()}@example.com",
+            "created_at": created_at,
         }
 
         customers.append(customer)

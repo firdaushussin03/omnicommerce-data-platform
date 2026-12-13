@@ -50,6 +50,7 @@ services:
       - ./sql/postgresql/03_create_orders.sql:/docker-entrypoint-initdb.d/03_create_orders.sql:ro
       - ./sql/postgresql/04_create_order_items.sql:/docker-entrypoint-initdb.d/04_create_order_items.sql:ro
       - ./sql/postgresql/05_create_payments.sql:/docker-entrypoint-initdb.d/05_create_payments.sql:ro
+      - ./sql/postgresql/06_create_order_indexes.sql:/docker-entrypoint-initdb.d/06_create_order_indexes.sql:ro
 
     healthcheck:
       test:
