@@ -138,7 +138,8 @@ def postgres_test_engine():
         engine.dispose()
 
 
-def reset_product_table(engine) -> None:
+def reset_ecommerce_tables(engine) -> None:
+    """Remove test records in foreign key dependency order."""
 
     with engine.begin() as connection:
 
@@ -155,8 +156,23 @@ def reset_product_table(engine) -> None:
             or username != "ecommerce_test_user"
         ):
             raise RuntimeError(
-                "Unsafe database target. Cleanup cancelled."
+                "Unsafe database target. "
+                "Cleanup cancelled."
             )
+
+        # Delete child records first.
+        connection.execute(
+            text("DELETE FROM public.payments")
+        )
+
+        connection.execute(
+            text("DELETE FROM public.order_items")
+        )
+
+        # Delete parent records afterward.
+        connection.execute(
+            text("DELETE FROM public.orders")
+        )
 
         connection.execute(
             text("DELETE FROM public.products")
@@ -166,7 +182,7 @@ def reset_product_table(engine) -> None:
 @pytest.fixture
 def clean_postgres_engine(postgres_test_engine):
 
-    reset_product_table(postgres_test_engine)
+    reset_ecommerce_tables(postgres_test_engine)
 
     try:
 
@@ -174,4 +190,4 @@ def clean_postgres_engine(postgres_test_engine):
 
     finally:
 
-        reset_product_table(postgres_test_engine)
+        reset_ecommerce_tables(postgres_test_engine)

@@ -1,4 +1,11 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
+
+from generate_customers import (
+    CUSTOMER_REGISTRATION_START,
+    CUSTOMER_REGISTRATION_END,
+)
 
 from validate_customers import validate_customers
 
@@ -11,16 +18,28 @@ def valid_customers():
             "customer_id": "CUST00001",
             "full_name": "Allison Hill",
             "email": "cust00001@example.com",
+            "created_at": datetime(
+                2024, 3, 15,
+                tzinfo=timezone.utc,
+            ),
         },
         {
             "customer_id": "CUST00002",
             "full_name": "Noah Rhodes",
             "email": "cust00002@example.com",
+            "created_at": datetime(
+                2025, 6, 20,
+                tzinfo=timezone.utc,
+            ),
         },
         {
             "customer_id": "CUST00003",
             "full_name": "Angie Henderson",
             "email": "cust00003@example.com",
+            "created_at": datetime(
+                2026, 9, 10,
+                tzinfo=timezone.utc,
+            ),
         },
     ]
 
@@ -111,7 +130,12 @@ def test_invalid_customer_structure(valid_customers):
 
 @pytest.mark.parametrize(
     "field",
-    ["customer_id", "full_name", "email"]
+    [
+        "customer_id",
+        "full_name",
+        "email",
+        "created_at",
+    ]
 )
 def test_missing_required_field(valid_customers, field):
 
@@ -126,7 +150,12 @@ def test_missing_required_field(valid_customers, field):
 
 @pytest.mark.parametrize(
     "field",
-    ["customer_id", "full_name", "email"]
+    [
+        "customer_id",
+        "full_name",
+        "email",
+        "created_at",
+    ]
 )
 def test_null_required_field(valid_customers, field):
 
@@ -288,3 +317,131 @@ def test_case_insensitive_duplicate_email(valid_customers):
         "Customer row 3: Duplicate email. "
         "First appeared in row 1."
     )
+
+@pytest.mark.parametrize(
+    "invalid_value",
+    ["2025-01-01", 123, True, [], {}],
+)
+def test_created_at_must_be_datetime(
+    valid_customers,
+    invalid_value,
+):
+
+    valid_customers[2]["created_at"] = invalid_value
+
+    with pytest.raises(
+        ValueError,
+        match="created_at must be a datetime.",
+    ):
+        validate_customers(
+            valid_customers,
+            expected_count=3,
+        )
+
+
+def test_created_at_must_be_timezone_aware(
+    valid_customers,
+):
+
+    valid_customers[2]["created_at"] = datetime(
+        2025, 1, 1
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="created_at must be timezone-aware.",
+    ):
+        validate_customers(
+            valid_customers,
+            expected_count=3,
+        )
+
+
+def test_created_at_must_use_utc(
+    valid_customers,
+):
+
+    valid_customers[2]["created_at"] = datetime(
+        2025, 1, 1,
+        tzinfo=timezone(timedelta(hours=8)),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="created_at must use UTC.",
+    ):
+        validate_customers(
+            valid_customers,
+            expected_count=3,
+        )
+
+
+def test_created_at_must_have_second_precision(
+    valid_customers,
+):
+
+    valid_customers[2]["created_at"] = datetime(
+        2025, 1, 1,
+        microsecond=123456,
+        tzinfo=timezone.utc,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="created_at must have whole-second precision.",
+    ):
+        validate_customers(
+            valid_customers,
+            expected_count=3,
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid_timestamp",
+    [
+        CUSTOMER_REGISTRATION_START
+        - timedelta(seconds=1),
+
+        CUSTOMER_REGISTRATION_END,
+
+        CUSTOMER_REGISTRATION_END
+        + timedelta(seconds=1),
+    ],
+)
+def test_created_at_outside_registration_period(
+    valid_customers,
+    invalid_timestamp,
+):
+
+    valid_customers[2]["created_at"] = invalid_timestamp
+
+    with pytest.raises(
+        ValueError,
+        match="created_at is outside the registration period.",
+    ):
+        validate_customers(
+            valid_customers,
+            expected_count=3,
+        )
+
+
+@pytest.mark.parametrize(
+    "valid_timestamp",
+    [
+        CUSTOMER_REGISTRATION_START,
+
+        CUSTOMER_REGISTRATION_END
+        - timedelta(seconds=1),
+    ],
+)
+def test_created_at_valid_period_boundaries(
+    valid_customers,
+    valid_timestamp,
+):
+
+    valid_customers[2]["created_at"] = valid_timestamp
+
+    assert validate_customers(
+        valid_customers,
+        expected_count=3,
+    ) is None

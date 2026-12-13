@@ -183,3 +183,37 @@ SELECT
 FROM customer_addresses
 GROUP BY state
 ORDER BY total_addresses DESC;
+
+-- 14. Verify historical customer registration dates.
+
+SELECT
+    COUNT(*) AS total_customers,
+    MIN(created_at) AS earliest_registration,
+    MAX(created_at) AS latest_registration,
+    COUNT(DISTINCT created_at) AS unique_timestamps,
+    COUNT(
+        DISTINCT DATE_FORMAT(created_at, '%Y-%m')
+    ) AS registration_months
+FROM customers;
+
+
+-- 15. Detect invalid registration timestamps.
+-- MySQL DATETIME values represent UTC.
+
+SELECT
+    COUNT(*) AS invalid_registration_timestamps
+FROM customers
+WHERE created_at IS NULL
+   OR created_at < '2024-01-01 00:00:00'
+   OR created_at >= '2026-11-01 00:00:00';
+
+
+-- 16. Analyse monthly customer registrations.
+
+SELECT
+    DATE_FORMAT(created_at, '%Y-%m')
+        AS registration_month,
+    COUNT(*) AS customer_count
+FROM customers
+GROUP BY registration_month
+ORDER BY registration_month;
