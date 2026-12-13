@@ -1,6 +1,8 @@
 from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Engine
 
+from validate_customers import validate_customers
+
 
 def load_customers(
     engine: Engine,
@@ -13,6 +15,11 @@ def load_customers(
             "Batch size must be a positive integer."
         )
 
+    validate_customers(
+        customers=customers,
+        expected_count=len(customers),
+    )
+
     inserted = 0
     skipped = 0
 
@@ -20,42 +27,53 @@ def load_customers(
         SELECT
             customer_id,
             full_name,
-            email
+            email,
+            created_at
         FROM customers
         WHERE customer_id IN :customer_ids
     """).bindparams(
-        bindparam("customer_ids", expanding=True)
+        bindparam(
+            "customer_ids",
+            expanding=True,
+        )
     )
 
     insert_statement = text("""
         INSERT INTO customers (
             customer_id,
             full_name,
-            email
+            email,
+            created_at
         )
         VALUES (
             :customer_id,
             :full_name,
-            :email
+            :email,
+            :created_at
         )
     """)
 
-    # Begin a single transaction for the complete load.
+    # Use one transaction for the entire load.
     with engine.begin() as connection:
 
-        for start in range(0, len(customers), batch_size):
+        for start in range(
+            0,
+            len(customers),
+            batch_size,
+        ):
 
-            batch = customers[start:start + batch_size]
+            batch = customers[
+                start:start + batch_size
+            ]
 
             customer_ids = [
                 customer["customer_id"]
                 for customer in batch
             ]
 
-            # Retrieve existing customers in this batch.
             result = connection.execute(
                 select_statement,
-                {"customer_ids": customer_ids}
+                {"customer_ids": customer_ids},
             )
 
             existing_customers = {
@@ -69,7 +87,16 @@ def load_customers(
 
                 customer_id = customer["customer_id"]
 
-                existing = existing_customers.get(customer_id)
+                # MySQL DATETIME does not store timezone
+                # information. Values are validated as UTC
+                # before removing the timezone metadata.
+                created_at = customer[
+                    "created_at"
+                ].replace(tzinfo=None)
+
+                existing = existing_customers.get(
+                    customer_id
+                )
 
                 if existing is None:
 
@@ -77,27 +104,31 @@ def load_customers(
                         "customer_id": customer_id,
                         "full_name": customer["full_name"],
                         "email": customer["email"],
+                        "created_at": created_at,
                     })
 
                 else:
 
-                    # Detect conflicting existing records.
                     if (
-                        existing["full_name"] != customer["full_name"]
-                        or existing["email"] != customer["email"]
+                        existing["full_name"]
+                        != customer["full_name"]
+                        or existing["email"]
+                        != customer["email"]
+                        or existing["created_at"]
+                        != created_at
                     ):
                         raise ValueError(
-                            f"Conflicting customer data: {customer_id}"
+                            "Conflicting customer data: "
+                            f"{customer_id}"
                         )
 
                     skipped += 1
 
-            # Insert only customers that do not already exist.
             if new_customers:
 
                 connection.execute(
                     insert_statement,
-                    new_customers
+                    new_customers,
                 )
 
                 inserted += len(new_customers)
