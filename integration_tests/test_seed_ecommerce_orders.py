@@ -1,3 +1,6 @@
+import subprocess
+import sys
+
 import pytest
 
 from sqlalchemy import text
@@ -5,6 +8,8 @@ from sqlalchemy import text
 import seed_ecommerce as ecommerce_seeder
 
 from extract_customers import extract_customers
+from extract_order_item_references import extract_order_item_references
+from generate_order_items import generate_order_items
 from generate_customers import generate_customers
 from generate_orders import (
     MAX_ORDER_COUNT,
@@ -520,3 +525,137 @@ def test_order_conflict_preserves_committed_products(
         fetch_orders(ecommerce_engine)
         == orders_before
     )
+
+
+# 08. Order item orchestration and CLI integration.
+
+
+def fetch_order_items(engine):
+    with engine.connect() as connection:
+        return [dict(row) for row in connection.execute(text("""
+            SELECT order_item_id, order_id, product_id, quantity, unit_price
+            FROM public.order_items
+            ORDER BY order_item_id
+        """)).mappings()]
+
+
+def test_ecommerce_item_seed_end_to_end(seeded_environment, capsys):
+    _, engine = seeded_environment
+    kwargs = dict(product_count=10, order_count=100, target="test",
+                  include_order_items=True, seed=42)
+
+    seed_ecommerce(batch_size=25, **kwargs)
+    output = capsys.readouterr().out
+    orders, products = extract_order_item_references(engine)
+    expected = generate_order_items(orders, products, seed=42)
+    assert fetch_order_items(engine) == expected
+    assert f"Inserted: {len(expected):,}" in output.split("\nOrder items\n")[1]
+
+    seed_ecommerce(batch_size=7, **kwargs)
+    output = capsys.readouterr().out.split("\nOrder items\n")[1]
+    assert "Inserted: 0" in output
+    assert f"Skipped: {len(expected):,}" in output
+    assert fetch_order_items(engine) == expected
+
+
+def test_ecommerce_item_seed_expands_orders(seeded_environment):
+    _, engine = seeded_environment
+    kwargs = dict(product_count=10, batch_size=25, target="test",
+                  include_order_items=True, seed=42)
+
+    seed_ecommerce(order_count=100, **kwargs)
+    original = fetch_order_items(engine)
+    seed_ecommerce(order_count=200, **kwargs)
+
+    expanded = fetch_order_items(engine)
+    orders, products = extract_order_item_references(engine)
+    assert len(orders) == 200
+    assert len(expanded) > len(original)
+    assert expanded[:len(original)] == original
+    assert expanded == generate_order_items(orders, products, seed=42)
+
+
+def test_ecommerce_default_mode_does_not_seed_items(seeded_environment, monkeypatch):
+    _, engine = seeded_environment
+
+    def unexpected_item_seed(*args, **kwargs):
+        pytest.fail("Order item seeding must be explicitly enabled.")
+
+    monkeypatch.setattr(ecommerce_seeder, "seed_order_items", unexpected_item_seed)
+    seed_ecommerce(product_count=10, batch_size=25, order_count=100, target="test")
+    assert fetch_population(engine) == {"products": 10, "orders": 100}
+    assert fetch_order_items(engine) == []
+
+
+@pytest.mark.parametrize("flag,order_count,error,match", [
+    (True, None, ValueError, "requires an order count"),
+    (1, 100, TypeError, "must be a boolean"),
+    ("true", 100, TypeError, "must be a boolean"),
+])
+def test_ecommerce_rejects_invalid_item_options(monkeypatch, flag, order_count, error, match):
+    def unexpected_configuration():
+        pytest.fail("Invalid arguments must be rejected before configuration.")
+
+    monkeypatch.setattr(ecommerce_seeder, "load_ecommerce_config", unexpected_configuration)
+    with pytest.raises(error, match=match):
+        seed_ecommerce(product_count=10, batch_size=25, order_count=order_count,
+                       target="test", include_order_items=flag)
+
+
+@pytest.mark.parametrize("include_items", [False, True])
+def test_ecommerce_preserves_catalog_after_item_seed(seeded_environment, include_items):
+    _, engine = seeded_environment
+    seed_ecommerce(product_count=10, batch_size=25, order_count=100,
+                   target="test", include_order_items=True)
+    original = fetch_order_items(engine)
+
+    with pytest.raises(ValueError, match="Cannot expand the product catalog"):
+        seed_ecommerce(product_count=20, batch_size=25, target="test",
+                       order_count=200 if include_items else None,
+                       include_order_items=include_items)
+
+    assert fetch_population(engine) == {"products": 10, "orders": 100}
+    assert fetch_order_items(engine) == original
+
+
+def test_item_conflict_preserves_committed_parent_stages(seeded_environment):
+    _, engine = seeded_environment
+    kwargs = dict(product_count=10, batch_size=25, target="test",
+                  include_order_items=True, seed=42)
+    seed_ecommerce(order_count=100, **kwargs)
+    with engine.begin() as connection:
+        connection.execute(text("""
+            UPDATE public.order_items
+            SET quantity = CASE WHEN quantity = 4 THEN 1 ELSE 4 END
+            WHERE order_item_id = 'OIT000001'
+        """))
+    original = fetch_order_items(engine)
+
+    with pytest.raises(ValueError, match="Conflicting order item data: OIT000001"):
+        seed_ecommerce(order_count=200, **kwargs)
+
+    assert fetch_population(engine) == {"products": 10, "orders": 200}
+    assert fetch_order_items(engine) == original
+
+
+def test_ecommerce_cli_item_option(seeded_environment):
+    _, engine = seeded_environment
+    result = subprocess.run(
+        [sys.executable, ecommerce_seeder.__file__,
+         "--product-count", "10", "--order-count", "100",
+         "--batch-size", "25", "--target", "test", "--include-order-items"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "PASS: Order item loading and reconciliation successful." in result.stdout
+    orders, products = extract_order_item_references(engine)
+    assert fetch_order_items(engine) == generate_order_items(orders, products, seed=42)
+
+
+def test_ecommerce_cli_rejects_items_without_order_count():
+    result = subprocess.run(
+        [sys.executable, ecommerce_seeder.__file__, "--include-order-items", "--target", "test"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 2
+    assert "--include-order-items requires --order-count" in result.stderr

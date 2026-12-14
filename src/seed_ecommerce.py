@@ -23,6 +23,7 @@ from generate_orders import (
 )
 from validate_orders import validate_orders
 from load_orders import load_orders
+from seed_order_items import seed_order_items
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -146,6 +147,7 @@ def seed_ecommerce(
     seed: int = 42,
     target: str = "development",
     order_count: int | None = None,
+    include_order_items: bool = False,
 ) -> None:
 
     workflow_start = perf_counter()
@@ -191,6 +193,12 @@ def seed_ecommerce(
                 f"1 and {MAX_ORDER_COUNT}."
             )
 
+    if type(include_order_items) is not bool:
+        raise TypeError("include_order_items must be a boolean.")
+
+    if include_order_items and order_count is None:
+        raise ValueError("Order item seeding requires an order count.")
+
     # 02. Load and verify database configurations.
 
     load_dotenv(PROJECT_ROOT / ".env")
@@ -227,11 +235,12 @@ def seed_ecommerce(
     if crm_config is not None:
         print(f"CRM database: {crm_config.database}")
 
-    mode = (
-        "PRODUCTS AND ORDERS"
-        if order_count is not None
-        else "PRODUCTS ONLY"
-    )
+    if include_order_items:
+        mode = "PRODUCTS, ORDERS AND ORDER ITEMS"
+    elif order_count is not None:
+        mode = "PRODUCTS AND ORDERS"
+    else:
+        mode = "PRODUCTS ONLY"
 
     print(f"Mode: {mode}")
 
@@ -391,6 +400,21 @@ def seed_ecommerce(
                 "PASS: Product preflight checks successful."
             )
 
+            # Catalog expansion can change deterministic product weights
+            # and invalidate previously seeded item records.
+            if existing_products != product_count:
+                has_items = connection.execute(text("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM public.order_items
+                    )
+                """)).scalar_one()
+
+                if has_items:
+                    raise ValueError(
+                        "Cannot expand the product catalog after order items "
+                        "have been seeded. Preserve the initial catalog."
+                    )
+
             if order_count is not None:
 
                 expected_order_ids = {
@@ -512,7 +536,26 @@ def seed_ecommerce(
                     "Unexpected order count after loading."
                 )
 
-        # 09. Display the final execution summary.
+        # 09. Optionally seed items from the committed parent records.
+
+        item_result = None
+
+        if include_order_items:
+            item_result = seed_order_items(
+                engine=ecommerce_engine,
+                batch_size=batch_size,
+                seed=seed,
+            )
+
+            timings.update({
+                "Order item reference extraction": item_result["extraction_seconds"],
+                "Order item generation": item_result["generation_seconds"],
+                "Order item loading": item_result["loading_seconds"],
+            })
+
+            print("PASS: Order item loading and reconciliation successful.")
+
+        # 10. Display the final execution summary.
 
         print(
             "\nE-commerce seeding completed successfully."
@@ -585,7 +628,16 @@ def seed_ecommerce(
                 f"{order_totals['latest_update']}"
             )
 
-        # 10. Display performance measurements.
+        if item_result is not None:
+            print("\nOrder items")
+            print(f"  Generated: {item_result['generated']:,}")
+            print(f"  Inserted: {item_result['inserted']:,}")
+            print(f"  Skipped: {item_result['skipped']:,}")
+            print(f"  Reconciled item total: {item_result['generated']:,}")
+            print(f"  Total units: {item_result['total_units']:,}")
+            print(f"  Total order value (all statuses): RM {item_result['total_order_value']:,.2f}")
+
+        # 11. Display performance measurements.
 
         print("\nPerformance summary")
 
@@ -640,6 +692,12 @@ if __name__ == "__main__":
     )
 
     parser.add_argument(
+        "--include-order-items",
+        action="store_true",
+        help="Seed order items as well. Requires --order-count.",
+    )
+
+    parser.add_argument(
         "--batch-size",
         type=int,
         default=1000,
@@ -662,10 +720,14 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
+    if args.include_order_items and args.order_count is None:
+        parser.error("--include-order-items requires --order-count")
+
     seed_ecommerce(
         product_count=args.product_count,
         batch_size=args.batch_size,
         seed=args.seed,
         target=args.target,
         order_count=args.order_count,
+        include_order_items=args.include_order_items,
     )
