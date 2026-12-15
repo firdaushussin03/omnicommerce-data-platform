@@ -1,0 +1,37 @@
+dataset: order_items
+
+expected_source: generated_order_items
+actual_source: ecommerce_order_items
+
+key_columns:
+  - order_item_id
+
+compare_columns:
+  - order_id
+  - product_id
+  - quantity
+  - unit_price
+
+column_types:
+  order_item_id: string
+  order_id: string
+  product_id: string
+  quantity: integer
+  unit_price: decimal
+
+nullable_columns: []
+
+checks:
+  - row_count
+  - unique_non_null_keys
+  - key_coverage
+  - column_equality
+  - quantity_total
+  - monetary_total
+  - order_level_totals
+
+business_rules:
+  - initial_snapshot_controls
+  - stored_order_item_validation
+
+money_policy: exact_decimal

@@ -3,3 +3,6 @@ python-dotenv
 SQLAlchemy
 mysql-connector-python
 psycopg[binary]
+pandas==3.1.2
+PyYAML==6.0.5
+great-expectations==1.25.0
