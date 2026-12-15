@@ -21,3 +21,10 @@ __pycache__/
 
 # Windows downloaded-file metadata
 *:Zone.Identifier
+
+# Generated reconciliation reports
+/outputs/reconciliation/
+
+# Generated Great Expectations files
+/outputs/gx_pilot/
+/outputs/gx_validation/
