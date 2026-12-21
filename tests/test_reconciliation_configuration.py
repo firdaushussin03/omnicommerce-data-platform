@@ -37,7 +37,7 @@ def test_load_order_items(config):
     [
         (
             "dataset",
-            "payments",
+            "unregistered_dataset",
             "Unsupported dataset",
         ),
         (

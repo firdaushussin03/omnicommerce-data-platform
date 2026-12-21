@@ -23,6 +23,7 @@ from generate_orders import (
 )
 from validate_orders import validate_orders
 from load_orders import load_orders
+from seed_payments import seed_payments
 from seed_order_items import seed_order_items
 
 
@@ -148,6 +149,7 @@ def seed_ecommerce(
     target: str = "development",
     order_count: int | None = None,
     include_order_items: bool = False,
+    include_payments: bool = False,
 ) -> None:
 
     workflow_start = perf_counter()
@@ -199,6 +201,12 @@ def seed_ecommerce(
     if include_order_items and order_count is None:
         raise ValueError("Order item seeding requires an order count.")
 
+    if type(include_payments) is not bool:
+        raise TypeError("include_payments must be a boolean.")
+
+    if include_payments and not include_order_items:
+        raise ValueError("Payment seeding requires order item seeding.")
+
     # 02. Load and verify database configurations.
 
     load_dotenv(PROJECT_ROOT / ".env")
@@ -235,7 +243,9 @@ def seed_ecommerce(
     if crm_config is not None:
         print(f"CRM database: {crm_config.database}")
 
-    if include_order_items:
+    if include_payments:
+        mode = "PRODUCTS, ORDERS, ORDER ITEMS AND PAYMENTS"
+    elif include_order_items:
         mode = "PRODUCTS, ORDERS AND ORDER ITEMS"
     elif order_count is not None:
         mode = "PRODUCTS AND ORDERS"
@@ -555,7 +565,24 @@ def seed_ecommerce(
 
             print("PASS: Order item loading and reconciliation successful.")
 
-        # 10. Display the final execution summary.
+        # 10. Generate attempts from the committed baskets only when requested.
+        payment_result = None
+        if include_payments:
+            payment_result = seed_payments(
+                engine=ecommerce_engine,
+                expected_order_ids=expected_order_ids,
+                batch_size=batch_size,
+                seed=seed,
+                target=target,
+            )
+            timings.update({
+                "Payment reference extraction": payment_result["extraction_seconds"],
+                "Payment generation": payment_result["generation_seconds"],
+                "Payment loading": payment_result["loading_seconds"],
+            })
+            print("PASS: Payment loading and readback successful.")
+
+        # 11. Display the final execution summary.
 
         print(
             "\nE-commerce seeding completed successfully."
@@ -637,7 +664,16 @@ def seed_ecommerce(
             print(f"  Total units: {item_result['total_units']:,}")
             print(f"  Total order value (all statuses): RM {item_result['total_order_value']:,.2f}")
 
-        # 11. Display performance measurements.
+        if payment_result is not None:
+            print("\nPayments")
+            print(f"  Orders covered: {payment_result['orders']:,}")
+            print(f"  Generated attempts: {payment_result['generated']:,}")
+            print(f"  Inserted: {payment_result['inserted']:,}")
+            print(f"  Skipped: {payment_result['skipped']:,}")
+            print(f"  Database total: {payment_result['total']:,}")
+            print(f"  Net paid: RM {payment_result['net_paid']:,.2f}")
+
+        # 12. Display performance measurements.
 
         print("\nPerformance summary")
 
@@ -698,6 +734,12 @@ if __name__ == "__main__":
     )
 
     parser.add_argument(
+        "--include-payments",
+        action="store_true",
+        help="Seed payment attempts. Requires --include-order-items and --order-count.",
+    )
+
+    parser.add_argument(
         "--batch-size",
         type=int,
         default=1000,
@@ -723,6 +765,9 @@ if __name__ == "__main__":
     if args.include_order_items and args.order_count is None:
         parser.error("--include-order-items requires --order-count")
 
+    if args.include_payments and not args.include_order_items:
+        parser.error("--include-payments requires --include-order-items")
+
     seed_ecommerce(
         product_count=args.product_count,
         batch_size=args.batch_size,
@@ -730,4 +775,5 @@ if __name__ == "__main__":
         target=args.target,
         order_count=args.order_count,
         include_order_items=args.include_order_items,
+        include_payments=args.include_payments,
     )
