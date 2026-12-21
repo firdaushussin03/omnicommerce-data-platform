@@ -6,6 +6,22 @@ from reconciliation.normalization import SUPPORTED_TYPES
 
 
 DATASETS = {
+    "payments": {
+        "sources": ("generated_payments", "ecommerce_payments"),
+        "checks": {
+            "row_count",
+            "unique_non_null_keys",
+            "key_coverage",
+            "column_equality",
+            "order_level_totals",
+            "status_totals",
+            "financial_totals",
+        },
+        "business_rules": {
+            "initial_snapshot_controls",
+            "stored_payment_validation",
+        },
+    },
     "order_items": {
         "sources": (
             "generated_order_items",
@@ -177,6 +193,19 @@ def validate_config(config: dict) -> dict:
             or nullable
         ):
             raise ValueError("Invalid order item column contract.")
+
+    if dataset == "payments":
+        required_types = {
+            "payment_id": "string",
+            "order_id": "string",
+            "amount": "decimal",
+            "payment_method": "string",
+            "payment_status": "string",
+            "created_at": "timestamp",
+            "updated_at": "timestamp",
+        }
+        if keys != ["payment_id"] or types != required_types or nullable:
+            raise ValueError("Invalid payment column contract.")
 
     return config
 
