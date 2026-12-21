@@ -1,0 +1,37 @@
+dataset: payments
+expected_source: generated_payments
+actual_source: ecommerce_payments
+
+key_columns: [payment_id]
+compare_columns:
+  - order_id
+  - amount
+  - payment_method
+  - payment_status
+  - created_at
+  - updated_at
+
+column_types:
+  payment_id: string
+  order_id: string
+  amount: decimal
+  payment_method: string
+  payment_status: string
+  created_at: timestamp
+  updated_at: timestamp
+
+nullable_columns: []
+money_policy: exact_decimal
+
+checks:
+  - row_count
+  - unique_non_null_keys
+  - key_coverage
+  - column_equality
+  - order_level_totals
+  - status_totals
+  - financial_totals
+
+business_rules:
+  - initial_snapshot_controls
+  - stored_payment_validation

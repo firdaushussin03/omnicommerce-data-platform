@@ -26,6 +26,7 @@ DEFAULT_OUTPUT_DIR = (
 
 
 DATASET_CONFIGS = {
+    "payments": CONFIG_DIR / "payments.yaml",
     "order_items": CONFIG_DIR / "order_items.yaml",
 }
 
