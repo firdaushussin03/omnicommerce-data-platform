@@ -4,6 +4,10 @@ name: omnicommerce
 services:
   ecommerce_db:
     image: postgres:17
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
     environment:
       POSTGRES_DB: omnicommerce_ecommerce
       POSTGRES_USER: ecommerce_user
