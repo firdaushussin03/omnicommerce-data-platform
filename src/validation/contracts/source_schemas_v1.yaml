@@ -1,0 +1,124 @@
+# Reviewed against the six CREATE TABLE statements and the 3.11.1 inventory.
+# All values are metadata strings. Never execute them as SQL.
+# Scope is limited to the six named tables. Column order is immaterial.
+# PostgreSQL 17 renders definitions with search_path = pg_catalog.
+version: 1
+crm:
+  customers:
+    kind: BASE TABLE InnoDB
+    columns:
+      customer_id: varchar(20) NOT NULL
+      full_name: varchar(150) NOT NULL
+      email: varchar(255) NOT NULL
+      created_at: datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
+    constraints:
+      PRIMARY: PRIMARY KEY (customer_id)
+      email: UNIQUE (email)
+      chk_customer_id_not_blank: CHECK (trim(customer_id) <> '')
+      chk_customer_name_not_blank: CHECK (trim(full_name) <> '')
+    indexes:
+      PRIMARY: UNIQUE BTREE (customer_id)
+      email: UNIQUE BTREE (email)
+  customer_addresses:
+    kind: BASE TABLE InnoDB
+    columns:
+      address_id: varchar(20) NOT NULL
+      customer_id: varchar(20) NOT NULL
+      city: varchar(100) NOT NULL
+      state: varchar(100) NOT NULL
+      postcode: varchar(10) NOT NULL
+    constraints:
+      PRIMARY: PRIMARY KEY (address_id)
+      fk_addresses_customer: FOREIGN KEY (customer_id) REFERENCES customers(customer_id) ON DELETE RESTRICT ON UPDATE NO ACTION
+      chk_address_city: CHECK (trim(city) <> '')
+      chk_address_state: CHECK (trim(state) <> '')
+      chk_address_postcode: CHECK (trim(postcode) <> '')
+    indexes:
+      PRIMARY: UNIQUE BTREE (address_id)
+      fk_addresses_customer: BTREE (customer_id)
+
+ecommerce:
+  products:
+    kind: ordinary table
+    columns:
+      product_id: character varying(20) NOT NULL
+      sku: character varying(50) NOT NULL
+      product_name: character varying(200) NOT NULL
+      unit_price: numeric(12,2) NOT NULL
+      is_active: boolean NOT NULL DEFAULT true
+      created_at: timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+      updated_at: timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+    constraints:
+      products_pkey: PRIMARY KEY (product_id)
+      products_sku_key: UNIQUE (sku)
+      chk_product_price: CHECK ((unit_price >= (0)::numeric))
+      chk_product_name: CHECK ((TRIM(BOTH FROM product_name) <> ''::text))
+      chk_product_sku: CHECK ((TRIM(BOTH FROM sku) <> ''::text))
+    indexes:
+      products_pkey: CREATE UNIQUE INDEX products_pkey ON public.products USING btree (product_id)
+      products_sku_key: CREATE UNIQUE INDEX products_sku_key ON public.products USING btree (sku)
+  orders:
+    kind: ordinary table
+    columns:
+      order_id: character varying(20) NOT NULL
+      customer_id: character varying(20) NOT NULL
+      order_date: timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+      order_status: character varying(20) NOT NULL DEFAULT 'PENDING'::character varying
+      updated_at: timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+    constraints:
+      orders_pkey: PRIMARY KEY (order_id)
+      chk_order_customer_id: CHECK ((TRIM(BOTH FROM customer_id) <> ''::text))
+      chk_order_status: >-
+        CHECK (((order_status)::text = ANY ((ARRAY['PENDING'::character varying,
+        'CONFIRMED'::character varying, 'SHIPPED'::character varying,
+        'DELIVERED'::character varying, 'CANCELLED'::character varying])::text[])))
+    indexes:
+      orders_pkey: CREATE UNIQUE INDEX orders_pkey ON public.orders USING btree (order_id)
+      idx_orders_customer_date: CREATE INDEX idx_orders_customer_date ON public.orders USING btree (customer_id, order_date DESC)
+      idx_orders_pending: CREATE INDEX idx_orders_pending ON public.orders USING btree (order_id) WHERE ((order_status)::text = 'PENDING'::text)
+      idx_orders_updated_id: CREATE INDEX idx_orders_updated_id ON public.orders USING btree (updated_at, order_id)
+  order_items:
+    kind: ordinary table
+    columns:
+      order_item_id: character varying(20) NOT NULL
+      order_id: character varying(20) NOT NULL
+      product_id: character varying(20) NOT NULL
+      quantity: integer NOT NULL
+      unit_price: numeric(12,2) NOT NULL
+    constraints:
+      order_items_pkey: PRIMARY KEY (order_item_id)
+      uq_order_items_order_product: UNIQUE (order_id, product_id)
+      fk_order_items_order: FOREIGN KEY (order_id) REFERENCES public.orders(order_id) ON DELETE RESTRICT
+      fk_order_items_product: FOREIGN KEY (product_id) REFERENCES public.products(product_id) ON DELETE RESTRICT
+      chk_order_item_quantity: CHECK ((quantity > 0))
+      chk_order_item_price: CHECK ((unit_price >= (0)::numeric))
+    indexes:
+      order_items_pkey: CREATE UNIQUE INDEX order_items_pkey ON public.order_items USING btree (order_item_id)
+      uq_order_items_order_product: CREATE UNIQUE INDEX uq_order_items_order_product ON public.order_items USING btree (order_id, product_id)
+      idx_order_items_product: CREATE INDEX idx_order_items_product ON public.order_items USING btree (product_id)
+  payments:
+    kind: ordinary table
+    columns:
+      payment_id: character varying(20) NOT NULL
+      order_id: character varying(20) NOT NULL
+      amount: numeric(12,2) NOT NULL
+      payment_method: character varying(20) NOT NULL
+      payment_status: character varying(20) NOT NULL DEFAULT 'PENDING'::character varying
+      created_at: timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+      updated_at: timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+    constraints:
+      payments_pkey: PRIMARY KEY (payment_id)
+      fk_payments_order: FOREIGN KEY (order_id) REFERENCES public.orders(order_id) ON DELETE RESTRICT
+      chk_payment_amount: CHECK ((amount > (0)::numeric))
+      chk_payment_method: >-
+        CHECK (((payment_method)::text = ANY ((ARRAY['CARD'::character varying,
+        'FPX'::character varying, 'EWALLET'::character varying])::text[])))
+      chk_payment_status: >-
+        CHECK (((payment_status)::text = ANY ((ARRAY['PENDING'::character varying,
+        'PAID'::character varying, 'FAILED'::character varying, 'REFUNDED'::character varying])::text[])))
+    indexes:
+      payments_pkey: CREATE UNIQUE INDEX payments_pkey ON public.payments USING btree (payment_id)
+      idx_payments_order: CREATE INDEX idx_payments_order ON public.payments USING btree (order_id)
+      idx_payments_pending_created: >-
+        CREATE INDEX idx_payments_pending_created ON public.payments USING btree
+        (created_at, payment_id) WHERE ((payment_status)::text = 'PENDING'::text)
