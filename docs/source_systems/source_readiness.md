@@ -127,8 +127,8 @@ ingestion remains in Phase 4 alongside the databases.
 bash scripts/verification/23_check_source_readiness.sh
 ```
 
-This runs the schema and access checks, CRM/product/order reconciliation,
-shared order-item and payment reconciliation, stored GX checks, both pytest
+This runs the schema and access checks, shared seed reconciliation and
+stored GX checks for each of the six source tables, both pytest
 suites and Git whitespace checks. Tests use the isolated test services and
 may reset test fixtures. Only run against your normal local test settings.
 Review reports under outputs locally. Recheck git diff --cached --check

@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+from ingestion.quality import SUITE_SIZES
 from ingestion.extract import inspect_file, reconcile_page
 from ingestion.records import CheckFailed, FIELDS, decode, encode, money, prepare
 from ingestion.snapshot import manifest_path, run_full, verify_run
@@ -63,7 +64,7 @@ class FakeConnection:
 
 
 def quality(path, table, reports):
-    return [{"rows": len(path.read_bytes().splitlines()), "passed": 1, "docs": "mock"}]
+    return [{"rows": len(path.read_bytes().splitlines()), "passed": SUITE_SIZES[table], "docs": "mock"}]
 
 
 class TestFullIngestion(TestCase):
@@ -95,6 +96,25 @@ class TestFullIngestion(TestCase):
         self.assertEqual(info["raw_controls"]["attempted_rm"], "12.28")
         self.assertEqual(info["raw_controls"]["net_paid_rm"], "6.14")
         self.assertNotIn("example.com", self.path.read_text())
+
+    def test_verify_pre_refactor_full_manifest(self):
+        report = self.land()
+        report["version"] = 1
+        for name in ("customers", "customer_addresses", "products", "orders"):
+            report["datasets"][name].pop("gx")
+        self.path.write_text(json.dumps(report))
+        self.assertEqual(verify_run("test", self.raw), report)
+
+    def test_full_quality_required_on_every_new_dataset(self):
+        report = self.land()
+        self.assertEqual(report["version"], 2)
+        for table, info in report["datasets"].items():
+            with self.subTest(table=table):
+                evidence = info.pop("gx")
+                self.path.write_text(json.dumps(report))
+                with self.assertRaises(CheckFailed):
+                    verify_run("test", self.raw)
+                info["gx"] = evidence
 
     def test_last_partial_page(self):
         self.assertEqual(self.land(size=3)["datasets"]["payments"]["pages"], 1)

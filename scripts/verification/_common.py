@@ -54,25 +54,7 @@ def read_rows(engine, sql):
         return [dict(row) for row in connection.execute(text(sql)).mappings()]
 
 
-def reconcile(expected, stored, key, label):
-    expected_index = {row[key]: row for row in expected}
-    stored_index = {row[key]: row for row in stored}
-    expected_ids = set(expected_index)
-    stored_ids = set(stored_index)
-    missing = expected_ids - stored_ids
-    unexpected = stored_ids - expected_ids
-    mismatched = {i for i in expected_ids & stored_ids if expected_index[i] != stored_index[i]}
-    print(f'Expected {label}: {len(expected):,}')
-    print(f'Stored {label}: {len(stored):,}')
-    print(f'Missing {label}: {len(missing):,}')
-    print(f'Unexpected {label}: {len(unexpected):,}')
-    print(f'Mismatched {label}: {len(mismatched):,}')
-    for name, ids in [('Missing', missing), ('Unexpected', unexpected), ('Mismatched', mismatched)]:
-        if ids:
-            print(f'{name} ID sample: {sorted(ids)[:5]}')
-    for i in sorted(mismatched)[:5]:
-        print(i, 'Expected:', expected_index[i], 'Stored:', stored_index[i])
-    if (len(expected_index) != len(expected) or len(stored_index) != len(stored)
-            or missing or unexpected or mismatched):
-        raise RuntimeError(f'{label} reconciliation failed.')
-    print(f'PASS: All stored {label} match the generated dataset.')
+def reconcile_datasets(*datasets):
+    """Preserve the numbered commands while using one CLI and report format."""
+    from reconciliation.run_reconciliation import main
+    return max(main(["--dataset", name]) for name in datasets)

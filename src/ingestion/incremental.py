@@ -7,18 +7,10 @@ from source_accounts import source_session
 
 from .checkpoints import (TRACKED, cursor, export_committed, fingerprint, latest,
                           publish, transaction)
-from .quality import validate_raw
+from .quality import check_evidence, validate_raw
 from .records import CheckFailed, decode
 from .snapshot import RAW, REPORTS, manifest_path, now, save, verify_run
 from .windows import check_delta, extract_window
-
-
-def check_quality(info):
-    rows = info["compared"]
-    reports = info["gx"]
-    if (sum(r["rows"] for r in reports) != rows
-            or any(r["passed"] != 15 or r["rows"] <= 0 for r in reports)):
-        raise CheckFailed("Missing or incomplete payment quality evidence")
 
 
 def verify_delta(raw, report):
@@ -27,8 +19,7 @@ def verify_delta(raw, report):
     for table in TRACKED:
         info = report["datasets"][table]
         check_delta(raw, report["run_id"], table, info)
-        if table == "payments":
-            check_quality(info)
+        check_evidence(table, info, report.get("version"))
 
 
 def replay_files(db, raw, entry, expected):
@@ -104,7 +95,7 @@ def run_incremental(run_id, page_size=10_000, lookback_hours=24, *,
             raise FileExistsError("Committed ID")
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=False)
         report = {
-            "version": 1, "run_id": run_id, "base_run_id": parent["base_run_id"],
+            "version": 2, "run_id": run_id, "base_run_id": parent["base_run_id"],
             "parent_run_id": parent["run_id"], "mode": "incremental",
             "boundary": "source_to_raw", "source": "ecommerce",
             "status": "RUNNING", "stage": "open", "started_at": now(),
@@ -127,11 +118,12 @@ def run_incremental(run_id, page_size=10_000, lookback_hours=24, *,
             report["snapshot_finished_at"] = now()
             report["stage"] = "quality"
             save(path, report)
-            payments = report["datasets"]["payments"]
-            payments["gx"] = quality(
-                raw / payments["file"], "payments", reports / report["quality_report_dir"]
-            ) if payments["compared"] else []
-            check_quality(payments)
+            for table in TRACKED:
+                info = report["datasets"][table]
+                info["gx"] = quality(
+                    raw / info["file"], table, reports / report["quality_report_dir"]
+                ) if info["compared"] else []
+                check_evidence(table, info, report["version"])
             report["stage"] = "verification"
             for table in TRACKED:
                 check_delta(raw, run_id, table, report["datasets"][table])

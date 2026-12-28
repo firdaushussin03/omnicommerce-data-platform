@@ -1,9 +1,24 @@
 # OmniCommerce — Verification Scripts
 
-These utilities check the deterministic development snapshot through Phase 3.9
-(payment generation and loading). Use them to inspect source records, reproduce
-the expected data and investigate discrepancies. The seeding commands live in
-`src/`. The automated tests live in `tests/` and `integration_tests/`.
+Use these commands from the WSL project root. The six database tables share
+one [reconciliation and quality framework](../../docs/reconciliation_and_data_quality.md).
+Scripts 04, 06, 10 and 15 forward to it. Each dataset produces a separate JSON
+report. Script 04 runs both CRM comparisons.
+
+## Check all six source tables
+
+Start the development services, then run the existing readiness script.
+It also starts the isolated test databases and runs both test suites.
+The four newly migrated datasets require the private ingestion login files
+described in [source readiness](../../docs/source_systems/source_readiness.md).
+
+```bash
+docker compose up -d --wait
+bash scripts/verification/23_check_source_readiness.sh
+```
+
+For a single dataset, use the module commands below with customers,
+customer_addresses, products, orders, order_items or payments.
 
 ## Verify an existing payment load
 
@@ -57,7 +72,7 @@ The reconciliation CLI prints the JSON report path under
 | `17_profile_payments.py` | Generate attempts in memory and inspect retries, payment methods, states and monetary totals. |
 | `18_validate_generated_payments.py` | Run lifecycle rules, initial financial controls and 15 GX expectations against generated attempts. |
 | `19_inspect_payment_snapshot.py` | Read committed baskets, attempts and SQL order totals in one snapshot. Compare counts and net paid. |
-| `_common.py` | Share development database guards, read-only retrieval, reconciliation and engine cleanup across scripts. |
+| `_common.py` | Share development database guards, read-only retrieval and CLI forwarding. |
 
 ## Investigate a discrepancy
 
@@ -83,8 +98,7 @@ PYTHONPATH=src .venv/bin/python -m reconciliation.run_reconciliation --dataset o
 PYTHONPATH=src .venv/bin/python -m validation.runner --dataset order_items
 ```
 
-Script 15 provides a standalone comparison. The shared reconciliation CLI
-also checks the fixed snapshot controls and writes a structured report.
+Script 15 and the order_items module command run the same checks. Choose one.
 
 ### Payments
 

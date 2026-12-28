@@ -10,15 +10,23 @@ docker compose -f compose.test.yaml config --quiet
 "$python_bin" -m pip check
 "$python_bin" scripts/verification/21_verify_source_schemas.py
 "$python_bin" scripts/verification/22_verify_source_access.py
-for script in 04_reconcile_crm 06_reconcile_products 10_reconcile_orders; do
-    echo "Running $script"
-    "$python_bin" "scripts/verification/$script.py"
+# Keep successful checks short. Show the failing command's complete diagnostics.
+run_check() {
+    local module="$1" dataset="$2" output code
+    if output=$("$python_bin" -m "$module" --dataset "$dataset" 2>&1); then
+        printf 'PASS | %s | %s\n' "$dataset" "$module"
+        printf '%s\n' "$output" | sed -n '/^Report: /p; /^Data Docs: /p'
+    else
+        code=$?
+        printf '%s\n' "$output" >&2
+        return "$code"
+    fi
+}
+
+for dataset in customers customer_addresses products orders order_items payments; do
+    run_check reconciliation.run_reconciliation "$dataset"
+    run_check validation.runner "$dataset"
 done
-for dataset in order_items payments; do
-    "$python_bin" -m reconciliation.run_reconciliation --dataset "$dataset"
-done
-"$python_bin" -m validation.runner --dataset order_items
-"$python_bin" -m validation.runner --dataset payments --source stored
 docker compose -f compose.test.yaml up -d --wait
 "$python_bin" -m pytest tests/ -q
 "$python_bin" -m pytest integration_tests/ -q

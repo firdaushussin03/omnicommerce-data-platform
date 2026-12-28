@@ -1,4 +1,4 @@
-from reconciliation import payment_rules
+from reconciliation import payment_rules, seed_sources
 from reconciliation.business_rules import (
     initial_snapshot_controls,
     order_item_dataset_totals,
@@ -66,7 +66,7 @@ def finalize_result(config, checks) -> dict:
 
 
 def _compare_rows(expected_rows, actual_rows, config, checks):
-    """Apply the shared contract, count, key and field checks to either dataset."""
+    """Apply the shared contract, count, key and field checks to each dataset."""
     checks["row_count"] = check_result(
         len(expected_rows) == len(actual_rows),
         expected=len(expected_rows),
@@ -243,6 +243,30 @@ def reconcile_payments(snapshot, config) -> dict:
     return finalize_result(config, checks)
 
 
+def reconcile_seed(snapshot, config):
+    """Compare an initial seed and run the corresponding stored business checks."""
+    validate_config(config)
+    name = config["dataset"]
+    if snapshot.dataset != name or name not in seed_sources.BASELINES:
+        raise ValueError("Snapshot and configuration differ.")
+    count = seed_sources.BASELINES[name]
+    generated, stored = len(snapshot.expected), len(snapshot.actual)
+    checks = {
+        "initial_snapshot_controls": check_result(
+            generated == stored == count, baseline=count, generated=generated, stored=stored,
+        )
+    }
+    if _compare_rows(snapshot.expected, snapshot.actual, config, checks) is not None:
+        try:
+            seed_sources.validate_stored(snapshot)
+        except (ValueError, TypeError) as error:
+            # Validator messages can contain customer details.
+            checks["stored_record_validation"] = check_result(False, reason=type(error).__name__)
+        else:
+            checks["stored_record_validation"] = check_result(True)
+    return finalize_result(config, checks)
+
+
 EVALUATORS = {
     "payments": reconcile_payments,
     "order_items": reconcile_order_items,
@@ -253,6 +277,12 @@ def run_reconciliation(engine, config) -> dict:
     """Load the configured sources and execute reconciliation."""
 
     validate_config(config)
+
+    if config["dataset"] in seed_sources.BASELINES:
+        if engine is not None:
+            raise ValueError("Seed datasets use managed source sessions.")
+        snapshot = seed_sources.extract_seed_snapshot(config["dataset"])
+        return reconcile_seed(snapshot, config)
 
     sources = (
         config["expected_source"],

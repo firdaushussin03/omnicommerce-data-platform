@@ -1,0 +1,26 @@
+dataset: orders
+expected_source: generated_orders
+actual_source: ecommerce_orders
+key_columns:
+- order_id
+compare_columns:
+- customer_id
+- order_date
+- order_status
+- updated_at
+column_types:
+  order_id: string
+  customer_id: string
+  order_date: timestamp
+  order_status: string
+  updated_at: timestamp
+nullable_columns: []
+checks:
+- row_count
+- unique_non_null_keys
+- key_coverage
+- column_equality
+business_rules:
+- initial_snapshot_controls
+- stored_record_validation
+money_policy: exact_decimal

@@ -9,14 +9,13 @@ from time import perf_counter
 from source_accounts import TABLES, source_session
 
 from .extract import check_file, extract_table
-from .quality import validate_raw
+from .quality import check_evidence, validate_raw
 from .records import CheckFailed, FIELDS, check_contract, columns
 
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
 REPORTS = ROOT / "outputs" / "gx_validation"
-QUALITY_TABLES = {"order_items", "payments"}
 BOUNDARY = "source_to_raw"
 
 
@@ -36,15 +35,10 @@ def save(path, manifest):
     temp.replace(path)
 
 
-def check_metadata(table, info):
-    count = info["source_controls"]["rows"]
+def check_metadata(table, info, version):
     if info["columns"] != columns(table) or info["key"] != FIELDS[table][0]:
         raise CheckFailed("Unexpected file schema")
-    if table in QUALITY_TABLES:
-        checks = info["gx"]
-        if (not checks or sum(x["rows"] for x in checks) != count
-                or any(x["passed"] <= 0 or x["rows"] <= 0 for x in checks)):
-            raise CheckFailed("Incomplete GX evidence")
+    check_evidence(table, info, version)
 
 
 def verify_run(run_id, raw=RAW):
@@ -53,7 +47,7 @@ def verify_run(run_id, raw=RAW):
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if (manifest.get("status") != "PASS" or manifest.get("run_id") != run_id
             or manifest.get("mode") != "full" or manifest.get("boundary") != BOUNDARY
-            or manifest.get("version") != 1 or set(manifest["datasets"]) != set(FIELDS)
+            or manifest.get("version") not in (1, 2) or set(manifest["datasets"]) != set(FIELDS)
             or set(manifest["snapshots"]) != set(TABLES)):
         raise CheckFailed("Expected one completed full snapshot")
     total = 0
@@ -64,7 +58,7 @@ def verify_run(run_id, raw=RAW):
             if (info["file"] != relative or info["dataset"] != table
                     or info["source"] != source or info["status"] != "PASS"):
                 raise CheckFailed("Unexpected dataset metadata")
-            check_metadata(table, info)
+            check_metadata(table, info, manifest["version"])
             actual = check_file(raw / relative, table, info)
             if actual != info["raw_controls"]:
                 raise CheckFailed("Incorrect recorded raw totals")
@@ -84,7 +78,7 @@ def run_full(run_id, page_size=10_000, *, raw=RAW, reports=REPORTS,
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=False)
     start = perf_counter()
     manifest = {
-        "version": 1, "run_id": run_id, "mode": "full", "boundary": BOUNDARY,
+        "version": 2, "run_id": run_id, "mode": "full", "boundary": BOUNDARY,
         "started_at": now(), "status": "RUNNING", "page_size": page_size,
         "snapshots": {}, "datasets": {}, "stage": "contract",
         "format": "UTF-8 JSON Lines", "quality_report_dir": f"raw-{run_id}",
@@ -118,10 +112,9 @@ def run_full(run_id, page_size=10_000, *, raw=RAW, reports=REPORTS,
             save(path, manifest)
             candidate = staging / info["file"]
             info["raw_controls"] = check_file(candidate, table, info)
-            if table in QUALITY_TABLES:
-                manifest["stage"] = f"quality {table}"
-                info["gx"] = quality(candidate, table, reports / manifest["quality_report_dir"])
-            check_metadata(table, info)
+            manifest["stage"] = f"quality {table}"
+            info["gx"] = quality(candidate, table, reports / manifest["quality_report_dir"])
+            check_metadata(table, info, manifest["version"])
             info["status"] = "PASS"
             print(f"PASS {table} | {info['raw_controls']}", flush=True)
 

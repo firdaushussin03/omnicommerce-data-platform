@@ -13,13 +13,12 @@ from great_expectations.checkpoint import UpdateDataDocsAction
 from extract_payment_references import extract_payment_references
 from generate_payments import generate_payments
 from reconciliation.extractors import extract_order_items_for_quality
+from ingestion.records import FIELDS
+from reconciliation.seed_sources import BASELINES, read_stored
 from source_access import development_engine
 from validate_payments import PAYMENT_COLUMNS
-from validation.expectations.order_items import (
-    ORDER_ITEM_COLUMNS,
-    order_item_expectations,
-)
-from validation.expectations.payments import payment_expectations
+from validation.expectations.order_items import ORDER_ITEM_COLUMNS
+from validation.expectations.source_tables import source_expectations
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -128,10 +127,13 @@ def extract_payments_for_quality(engine) -> list[dict]:
 
 def _validation_input(engine, dataset, source):
     """Keep each source distinct in the Data Docs and the run directory."""
-    if dataset == "order_items" and source == "stored":
+    if dataset in BASELINES and source == "stored":
+        records = read_stored(dataset)
+        columns = FIELDS[dataset]
+        name = f"{dataset}_stored"
+    elif dataset == "order_items" and source == "stored":
         records = extract_order_items_for_quality(engine)
         columns = ORDER_ITEM_COLUMNS
-        checks = order_item_expectations()
         name = "order_items"
     elif dataset == "payments" and source in ("stored", "generated"):
         if source == "generated":
@@ -140,7 +142,6 @@ def _validation_input(engine, dataset, source):
         else:
             records = extract_payments_for_quality(engine)
         columns = PAYMENT_COLUMNS
-        checks = payment_expectations()
         name = f"payments_{source}"
     else:
         raise ValueError("Unsupported dataset and source combination.")
@@ -151,7 +152,7 @@ def _validation_input(engine, dataset, source):
         if len(records)
         else pd.DataFrame(columns=columns)
     )
-    return frame, checks, name
+    return frame, source_expectations(dataset), name
 
 
 def main(argv=None) -> int:
@@ -159,7 +160,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="Run OmniCommerce data quality validation."
     )
-    parser.add_argument("--dataset", required=True, choices=["order_items", "payments"])
+    parser.add_argument("--dataset", required=True, choices=sorted(FIELDS))
     parser.add_argument(
         "--source",
         choices=["stored", "generated"],
@@ -173,10 +174,11 @@ def main(argv=None) -> int:
 
     start = perf_counter()
     try:
-        with development_engine() as engine:
-            frame, expectations, name = _validation_input(
-                engine, args.dataset, args.source
-            )
+        if args.dataset in BASELINES:
+            frame, expectations, name = _validation_input(None, args.dataset, args.source)
+        else:
+            with development_engine() as engine:
+                frame, expectations, name = _validation_input(engine, args.dataset, args.source)
 
         result, docs_path = validate_dataframe(
             frame,
