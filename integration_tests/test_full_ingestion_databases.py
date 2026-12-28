@@ -81,6 +81,9 @@ def test_full_run_with_real_drivers_and_gx(test_sessions, tmp_path):
     manifest = run_full("integration", 1, session=session, raw=raw, reports=tmp_path / "docs")
     assert verify_run("integration", raw) == manifest
     assert manifest["total_rows"] == 8
+    assert manifest["version"] == 2
+    for name, count in (("customers", 9), ("customer_addresses", 9), ("products", 12), ("orders", 9)):
+        assert manifest["datasets"][name]["gx"][0]["passed"] == count
     items = manifest["datasets"]["order_items"]
     payments = manifest["datasets"]["payments"]
     assert items["gx"][0]["passed"] == 10

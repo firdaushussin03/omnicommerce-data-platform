@@ -76,7 +76,9 @@ git status --short --untracked-files=all
   subtracting its contribution when computing the net change.
 - On an unchanged seed, read can be positive while written is zero. The extractor
   still creates two empty files with verified zero counts and checksums.
-  GX runs on changed payment rows only. Empty payment output has an empty gx list.
+  New reports use version 2. GX runs on each nonempty orders or payments
+  delta. An empty delta has an empty gx list. Version 1 history still verifies
+  with the original payment checks. Keep the same checkpoint database.
   Orders use contract, cursor, key, field and population checks.
 - The page limit controls rows per query. The lookback controls the time range.
   A 24-hour lookback is a starting choice for the exercise. Measure real delays

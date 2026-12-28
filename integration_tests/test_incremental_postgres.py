@@ -74,6 +74,7 @@ def test_live_tie_update_late_arrival_and_replay(scenario):
     assert orders["after"][1] == "ORD000008"
     assert payments["updated"] == 1
     assert payments["delta_controls"]["net_paid_rm"] == "6.14"
+    assert orders["gx"][0]["passed"] == 9
     assert payments["gx"][0]["passed"] == 15
     repeat = run("repeat")
     assert all(info["compared"] == 0 for info in repeat["datasets"].values())

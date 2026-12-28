@@ -8,7 +8,8 @@ from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
-from reconciliation.configuration import load_dataset_config
+from reconciliation.configuration import DATASETS, load_dataset_config
+from reconciliation.seed_sources import BASELINES
 from reconciliation.engine import run_reconciliation
 from reconciliation.reporting import (
     print_summary,
@@ -25,10 +26,7 @@ DEFAULT_OUTPUT_DIR = (
 )
 
 
-DATASET_CONFIGS = {
-    "payments": CONFIG_DIR / "payments.yaml",
-    "order_items": CONFIG_DIR / "order_items.yaml",
-}
+DATASET_CONFIGS = {name: CONFIG_DIR / f"{name}.yaml" for name in DATASETS}
 
 
 EXIT_CODES = {
@@ -88,8 +86,11 @@ def main(argv=None) -> int:
                 "Selected dataset does not match configuration."
             )
 
-        with development_engine() as engine:
-            result = run_reconciliation(engine, config)
+        if args.dataset in BASELINES:
+            result = run_reconciliation(None, config)
+        else:
+            with development_engine() as engine:
+                result = run_reconciliation(engine, config)
 
         if result["status"] not in {"PASS", "FAIL"}:
             raise RuntimeError(

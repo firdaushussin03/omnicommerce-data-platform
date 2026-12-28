@@ -1,0 +1,30 @@
+dataset: products
+expected_source: generated_products
+actual_source: ecommerce_products
+key_columns:
+- product_id
+compare_columns:
+- sku
+- product_name
+- unit_price
+- is_active
+- created_at
+- updated_at
+column_types:
+  product_id: string
+  sku: string
+  product_name: string
+  unit_price: decimal
+  is_active: boolean
+  created_at: timestamp
+  updated_at: timestamp
+nullable_columns: []
+checks:
+- row_count
+- unique_non_null_keys
+- key_coverage
+- column_equality
+business_rules:
+- initial_snapshot_controls
+- stored_record_validation
+money_policy: exact_decimal
