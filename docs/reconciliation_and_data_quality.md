@@ -1,219 +1,107 @@
-# Reconciliation and Data Quality Framework
+# Source reconciliation and data quality
 
-## 1. Overview
+## What the checks answer
 
-OmniCommerce implements complementary reconciliation and
-data quality workflows using an existing-stack-first approach.
+Reconciliation asks whether each stored record matches the record expected
+for the initial seed. Great Expectations (GX) checks values in a single dataset.
+A product can pass a nonnegative price check and still be one sen too expensive.
+The field comparison catches that difference.
 
-- SQLAlchemy and SQL for consistent database extraction.
-- Pandas for record-level and financial reconciliation.
-- PyYAML for reconciliation configuration.
-- Great Expectations for data quality validation.
-- pytest for automated software verification.
+| Dataset | Seed rows | GX checks | Additional seed validation |
+|---|---:|---:|---|
+| customers | 10,000 | 9 | Registration window, IDs and unique emails |
+| customer_addresses | 12,000 | 9 | Ownership, customer coverage and valid locations |
+| products | 1,000 | 12 | SKU, exact price and catalog rules |
+| orders | 100,000 | 9 | CRM references, chronology and status transitions |
+| order_items | 245,070 | 10 | Per-order totals, units and merchandise value |
+| payments | 104,757 | 15 | Retries, status totals, refunds and net paid |
 
-The initial implementation supports the PostgreSQL order_items
-dataset and provides reusable components for subsequent datasets.
+The initial database snapshot contains 472,827 rows. These counts apply to
+seed verification only. A valid future insert can make initial reconciliation
+fail. Use the landing checks for changing operational data.
 
-## 2. Architecture
+## Run from WSL
 
-```text
-PostgreSQL
-    |
-    v
-Shared source access
-    |
-    v
-SQLAlchemy extraction
-    |
-    +--------------------------+
-    |                          |
-    v                          v
-SQL/Pandas reconciliation   Great Expectations
-    |                          |
-    v                          v
-JSON reports                GX Data Docs
-```
-
-Reconciliation determines whether expected and actual datasets
-agree. Data quality validation determines whether actual records
-satisfy defined quality requirements.
-
-A dataset may satisfy its quality requirements while failing
-reconciliation.
-
-## 3. Project Structure
-
-```text
-src/
-├── source_access.py
-├── reconciliation/
-│   ├── __init__.py
-│   ├── business_rules.py
-│   ├── comparisons.py
-│   ├── configuration.py
-│   ├── engine.py
-│   ├── extractors.py
-│   ├── normalization.py
-│   ├── reporting.py
-│   ├── run_reconciliation.py
-│   └── config/
-│       └── order_items.yaml
-└── validation/
-    ├── __init__.py
-    ├── runner.py
-    └── expectations/
-        ├── __init__.py
-        └── order_items.py
-```
-
-### Component Responsibilities
-
-| Component | Responsibility |
-|---|---|
-| source_access.py | Guarded database connections and transactions |
-| comparisons.py | Generic record comparisons and grouped aggregation |
-| normalization.py | Strict data type and precision preservation |
-| configuration.py | YAML loading and configuration validation |
-| extractors.py | Expected and actual dataset extraction |
-| business_rules.py | Dataset-specific calculations and validation |
-| engine.py | Reconciliation workflow orchestration |
-| reporting.py | JSON reports and terminal summaries |
-| run_reconciliation.py | Reconciliation CLI |
-| config/order_items.yaml | Order item reconciliation contract |
-| expectations/order_items.py | GX quality requirements |
-| validation/runner.py | GX execution, Checkpoints and Data Docs |
-
-## 4. Reconciliation Methodology
-
-Expected order items are regenerated using the existing
-deterministic generator with seed 42 and extracted parent references.
-
-Actual order items are independently retrieved from PostgreSQL.
-
-Related database queries execute within a REPEATABLE READ,
-READ ONLY transaction with UTC timezone configuration.
-
-The reconciliation workflow:
-
-1. Loads and validates the YAML configuration.
-2. Extracts parent references and stored records.
-3. Regenerates the expected dataset.
-4. Normalizes expected and actual records.
-5. Compares unique keys and configured column values.
-6. Calculates expected order totals using Pandas.
-7. Compares expected totals against independent SQL aggregates.
-8. Verifies dataset-level totals and initial snapshot controls.
-9. Executes specialized business validation.
-10. Generates a structured reconciliation report.
-
-Financial values retain Decimal precision rather than being
-converted into floating-point numbers.
-
-### Reconciliation Checks
-
-| Check | Purpose |
-|---|---|
-| row_count | Compare expected and actual populations |
-| unique_non_null_keys | Verify valid reconciliation keys |
-| key_coverage | Detect missing and unexpected records |
-| column_equality | Detect modified record values |
-| order_level_totals | Compare individual order aggregates |
-| quantity_total | Compare total purchased units |
-| monetary_total | Compare total merchandise value |
-| initial_snapshot_controls | Verify initial synthetic baseline |
-| stored_order_item_validation | Verify specialized business rules |
-
-## 5. Great Expectations Validation
-
-The validation framework uses GX Core 1.25.0.
-
-Expectation definitions are version-controlled in Python.
-GX generates its native configuration and runtime artifacts.
-
-A native GX Checkpoint executes the validation and automatically
-updates HTML Data Docs.
-
-### Order Item Expectations
-
-| Dimension | Requirement |
-|---|---|
-| Volume | Dataset contains at least one record |
-| Schema | Exactly five required columns |
-| Completeness | order_item_id is not null |
-| Completeness | order_id is not null |
-| Completeness | product_id is not null |
-| Completeness | quantity is not null |
-| Completeness | unit_price is not null |
-| Uniqueness | order_item_id is unique |
-| Validity | Quantity is between 1 and 4 |
-| Validity | Unit price is nonnegative |
-
-Specialized business rules, cross-system references and exact
-financial comparisons remain the responsibility of SQL and Python
-reconciliation components.
-
-## 6. Execution
-
-Run commands from the repository root.
-
-### Start Development Services
+Start the development services and ensure the [local accounts](source_systems/source_readiness.md)
+are configured. This example checks one table.
 
 ```bash
 docker compose up -d --wait
+PYTHONPATH=src .venv/bin/python -m reconciliation.run_reconciliation --dataset customers
+PYTHONPATH=src .venv/bin/python -m validation.runner --dataset customers
 ```
 
-### Execute Reconciliation
+Replace customers with any table above. GX defaults to stored rows.
+Only payments supports an extra in-memory generation mode through
+`--source generated`. To run all twelve checks plus source access, schema
+verification and regression tests, use the existing command.
 
 ```bash
-PYTHONPATH=src .venv/bin/python \
-  -m reconciliation.run_reconciliation \
-  --dataset order_items
+bash scripts/verification/23_check_source_readiness.sh
 ```
 
-### Execute Data Quality Validation
+The readiness command stops at the first error. It prints report locations on
+success and includes diagnostics on failure. Integration tests reset isolated
+test fixtures. The development checks only read data.
 
-```bash
-PYTHONPATH=src .venv/bin/python \
-  -m validation.runner \
-  --dataset order_items
-```
+| Exit | Meaning | What to inspect |
+|---|---|---|
+| 0 | PASS | JSON report or GX Data Docs |
+| 1 | FAIL | Failed checks, fields and skipped checks |
+| 2 | ERROR | Configuration, credentials, extraction or report generation |
 
-### Exit Codes
+JSON reports live in `outputs/reconciliation/`. Modified samples show keys
+and changed column names. GX creates separate runs under
+`outputs/gx_validation/`. Data Docs can include sample values. Keep these
+directories local. A PASS from one command establishes only its own checks.
 
-| Code | Meaning |
-|---:|---|
-| 0 | PASS |
-| 1 | FAIL: Data discrepancies or quality violations |
-| 2 | ERROR: Execution, configuration or reporting failure |
+## How the shared code works
 
-Inspect the exit code immediately after executing a command:
+1. The CLI loads a reviewed YAML file from `src/reconciliation/config/`.
+   Configuration validates dataset, sources, key, field types, checks and
+   business rules against the Python contracts. No SQL comes from YAML.
+2. The four original sources use `seed_sources.py`, the existing guarded
+   ingestion logins and paged reads. MySQL registration times are restored
+   to UTC. The address check reads parent references and addresses in one
+   snapshot. Orders use separate CRM and PostgreSQL snapshots, so run the
+   seed check while both databases are stable. The existing order item and
+   payment adapters retain their guarded PostgreSQL reads and grouped SQL.
+3. The generators reproduce seed 42. Expected orders use stored CRM
+   references. Expected items and payments depend on their stored parents.
+   Run parent checks first to catch changes that affect both sides.
+4. The shared engine compares normalized rows by key, counts missing and
+   unexpected IDs, and compares each non-key column. It rejects duplicate
+   or null keys. Exact Decimal amounts and UTC timestamps are preserved.
+   Business validators run in addition to these comparisons.
+5. GX uses the same suite factory for stored tables and decoded landing
+   batches. Full-file key order checks cover boundaries between GX chunks.
+   Dedicated financial checks remain in the item and payment modules.
 
-```bash
-echo $?
-```
+Scripts 04, 06, 10 and 15 are short compatibility commands. They call the
+same CLI. There is no need to run both forms. Existing generation, seeding,
+transactional loading, profiling, SQL experiments and migration history
+remain separate so they can be reproduced.
 
-## 7. Reports and Validation Evidence
+## Landing and recovery
 
-Reconciliation reports are generated in:
+Full ingestion compares all six source tables with decoded JSON Lines pages.
+Incremental ingestion processes orders and payments. New version 2 reports
+require GX evidence for every nonempty dataset in each run. Version 1
+full reports retain their original item and payment checks. Version 1
+incremental reports retain their payment checks. Existing raw files,
+SQLite checkpoints and committed history need no reset. A failed check
+blocks publication or advancement of both incremental cursors.
 
-```text
-outputs/reconciliation/
-```
+Supplier inventory uses the same normalization and comparison primitives
+with its own file contract. See the [full](runbooks/full_database_ingestion.md),
+[incremental](runbooks/incremental_database_ingestion.md) and
+[inventory](runbooks/supplier_inventory_ingestion.md) runbooks.
+The [payment guide](payment_reconciliation.md) explains the money controls.
 
-Each execution receives a unique run ID and JSON report.
+## Historical order item verification
 
-Great Expectations runtime artifacts and Data Docs are generated in:
-
-```text
-outputs/gx_validation/
-```
-
-Each GX execution receives a separate run directory.
-
-Generated reports are excluded from version control.
-Source code and Expectation definitions remain version-controlled.
-
-## 8. Verified Results
+The following measurements predate the six-table refactor. They document
+the earlier order item run.
 
 Verification date: December 16, 2026 (Malaysia time).
 
@@ -243,75 +131,3 @@ Both verification workflows returned exit code 0.
 
 The reconciled merchandise value includes all order statuses
 and does not represent collected revenue.
-
-## 9. Automated Testing
-
-The framework includes 105 additional automated tests.
-
-| Component | Tests |
-|---|---:|
-| Record comparison | 16 |
-| Normalization | 22 |
-| Financial aggregation | 10 |
-| Configuration | 26 |
-| Reconciliation engine | 8 |
-| Reporting | 4 |
-| Reconciliation CLI | 6 |
-| Great Expectations | 4 |
-| Database integration | 9 |
-| Total | 105 |
-
-Run the complete regression suites:
-
-```bash
-docker compose -f compose.test.yaml up -d --wait
-
-.venv/bin/python -m pytest tests/ -q
-
-.venv/bin/python -m pytest integration_tests/ -q
-```
-
-The integration tests demonstrate that generic data quality checks
-can pass while source-to-target reconciliation detects an incorrect
-stored monetary value.
-
-## 10. Engineering Trade-offs
-
-The original standalone reconciliation script contained 315 lines.
-
-The initial reusable reconciliation package contained 1,261 lines
-before shared source access refactoring.
-
-The completed reconciliation, validation and shared source access
-implementation contains 1,580 lines, excluding automated tests.
-
-The additional code provides explicit configuration validation,
-normalization, reusable comparisons, structured reporting and
-standardized execution interfaces.
-
-The latest original reconciliation execution before refactoring
-took 4.9047 seconds. The new framework performs additional
-operations and is not currently faster.
-
-These local execution measurements are not controlled benchmarks.
-
-The primary objective is reuse and maintainability rather than
-minimizing the total number of lines or execution time.
-
-## 11. Limitations and Future Extensions
-
-- Expected records are derived from the existing synthetic generator,
-  not an independent external business system.
-- Initial snapshot controls apply specifically to the initial seed.
-- Exact historical price validation will require appropriate
-  transaction-time reference data.
-- The current framework supports order items only.
-- Actual cross-dataset reuse will be evaluated during payment
-  implementation.
-- GX Data Docs are currently stored in separate run directories.
-- Distributed reconciliation will use PySpark and Spark SQL during
-  the relevant transformation phases.
-- Warehouse reconciliation will use SQL and dbt Audit Helper.
-- Pipeline orchestration and monitoring will be introduced during
-  the Apache Airflow phase.
-- DataComPy remains optional and is not currently required.

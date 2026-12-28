@@ -2,45 +2,29 @@ from pathlib import Path
 
 import yaml
 
+from ingestion.records import FIELDS, columns as field_types
+from source_accounts import TABLES
 from reconciliation.normalization import SUPPORTED_TYPES
 
 
+ROW_CHECKS = {"row_count", "unique_non_null_keys", "key_coverage", "column_equality"}
+EXTRA_CHECKS = {
+    "order_items": {"order_level_totals", "quantity_total", "monetary_total"},
+    "payments": {"order_level_totals", "status_totals", "financial_totals"},
+}
+VALIDATORS = {
+    "order_items": "stored_order_item_validation",
+    "payments": "stored_payment_validation",
+}
 DATASETS = {
-    "payments": {
-        "sources": ("generated_payments", "ecommerce_payments"),
-        "checks": {
-            "row_count",
-            "unique_non_null_keys",
-            "key_coverage",
-            "column_equality",
-            "order_level_totals",
-            "status_totals",
-            "financial_totals",
-        },
+    name: {
+        "sources": (f"generated_{name}", f"{system}_{name}"),
+        "checks": ROW_CHECKS | EXTRA_CHECKS.get(name, set()),
         "business_rules": {
-            "initial_snapshot_controls",
-            "stored_payment_validation",
+            "initial_snapshot_controls", VALIDATORS.get(name, "stored_record_validation"),
         },
-    },
-    "order_items": {
-        "sources": (
-            "generated_order_items",
-            "ecommerce_order_items",
-        ),
-        "checks": {
-            "row_count",
-            "unique_non_null_keys",
-            "key_coverage",
-            "column_equality",
-            "quantity_total",
-            "monetary_total",
-            "order_level_totals",
-        },
-        "business_rules": {
-            "initial_snapshot_controls",
-            "stored_order_item_validation",
-        },
-    },
+    }
+    for system, tables in TABLES.items() for name in tables
 }
 
 
@@ -178,34 +162,9 @@ def validate_config(config: dict) -> dict:
     if config["money_policy"] != "exact_decimal":
         raise ValueError("Unsupported money_policy.")
 
-    if dataset == "order_items":
-        required_types = {
-            "order_item_id": "string",
-            "order_id": "string",
-            "product_id": "string",
-            "quantity": "integer",
-            "unit_price": "decimal",
-        }
-
-        if (
-            keys != ["order_item_id"]
-            or types != required_types
-            or nullable
-        ):
-            raise ValueError("Invalid order item column contract.")
-
-    if dataset == "payments":
-        required_types = {
-            "payment_id": "string",
-            "order_id": "string",
-            "amount": "decimal",
-            "payment_method": "string",
-            "payment_status": "string",
-            "created_at": "timestamp",
-            "updated_at": "timestamp",
-        }
-        if keys != ["payment_id"] or types != required_types or nullable:
-            raise ValueError("Invalid payment column contract.")
+    if keys != [FIELDS[dataset][0]] or types != field_types(dataset) or nullable:
+        label = {"order_items": "order item", "payments": "payment"}.get(dataset, dataset)
+        raise ValueError(f"Invalid {label} column contract.")
 
     return config
 

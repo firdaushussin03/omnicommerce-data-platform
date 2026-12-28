@@ -70,7 +70,9 @@ a time. Combining files from all runs would double-count unchanged rows.
    order across page boundaries. The initial IDs have fixed-width numeric
    suffixes and uppercase ASCII prefixes. Review the order check before
    introducing keys whose database collation differs from Python ordering.
-6. Existing GX suites validate decoded order items and payments. GX reports go
+6. New full runs use manifest version 2. GX checks all six decoded tables.
+   Script 24 still accepts version 1 with evidence for order items and
+   payments. Existing files need no rewrite. GX reports go
    to outputs/gx_validation/raw-RUN_ID/. Each docs path in the manifest is
    relative to that directory. Chunk checks are complemented by a whole-file
    key check. GX report files can contain sample values. Keep them private.

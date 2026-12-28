@@ -11,7 +11,8 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from ingestion.checkpoints import initialize, latest, transaction
-from ingestion.incremental import run_incremental, verify_history
+from ingestion.incremental import run_incremental, verify_delta, verify_history
+from ingestion.quality import SUITE_SIZES
 from ingestion.records import CheckFailed, FIELDS
 from ingestion.snapshot import manifest_path, run_full
 import test_full_ingestion as full
@@ -73,7 +74,7 @@ class LocalSource:
 
 
 def approved(path, table, reports):
-    return [{"rows": len(path.read_bytes().splitlines()), "passed": 15, "docs": "fixture"}]
+    return [{"rows": len(path.read_bytes().splitlines()), "passed": SUITE_SIZES[table], "docs": "fixture"}]
 
 
 class TestIncremental(TestCase):
@@ -177,11 +178,27 @@ class TestIncremental(TestCase):
             self.execute()
         self.assertEqual(self.head(), self.initial)
 
+    def test_verify_pre_refactor_incremental_report(self):
+        self.data["orders"][0]["updated_at"] += timedelta(hours=1)
+        report = self.execute()
+        self.assertEqual(report["datasets"]["orders"].pop("gx")[0]["passed"], 9)
+        with self.assertRaises(CheckFailed):
+            verify_delta(self.raw, report)
+        report["version"] = 1
+        verify_delta(self.raw, report)
+
+    def test_order_gx_failure_preserves_both_checkpoints(self):
+        self.data["orders"][0]["updated_at"] += timedelta(hours=1)
+        self.data["payments"][1]["updated_at"] += timedelta(hours=1)
+        with self.assertRaisesRegex(CheckFailed, "orders"):
+            self.execute(quality=lambda *args: [])
+        self.assertEqual(self.head(), self.initial)
+
     def test_gx_failure_rolls_back_both_then_retry(self):
         self.data["orders"][0]["updated_at"] += timedelta(hours=1)
         self.data["payments"][1]["updated_at"] += timedelta(hours=1)
         with self.assertRaises(CheckFailed):
-            self.execute(quality=lambda *args: [])
+            self.execute(quality=lambda p, t, r: [] if t == "payments" else approved(p, t, r))
         self.assertEqual(self.head(), self.initial)
         self.assertEqual(json.loads(manifest_path(self.raw, "delta").read_text())["status"], "FAIL")
         self.assertTrue(all(x["updated"] == 1 for x in self.execute("retry")["datasets"].values()))
