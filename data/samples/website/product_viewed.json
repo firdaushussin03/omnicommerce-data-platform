@@ -1,0 +1,9 @@
+{
+  "event_id": "EVT00001",
+  "event_type": "product_viewed",
+  "session_id": "SES00001",
+  "schema_version": 1,
+  "customer_id": "CUST00001",
+  "product_id": "PROD00001",
+  "event_time": "2026-11-23T01:30:00Z"
+}
